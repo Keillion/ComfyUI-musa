@@ -1,3 +1,11 @@
+## Warning: This is not an official repository, for Personal Purpose Only
+
+ComfyUI for MUSA, work with https://github.com/Keillion/torch_musa
+
+
+
+--------
+
 <div align="center">
 
 # ComfyUI
