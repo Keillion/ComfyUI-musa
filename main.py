@@ -99,9 +99,9 @@ if __name__ == "__main__":
         if 'CUBLAS_WORKSPACE_CONFIG' not in os.environ:
             os.environ['CUBLAS_WORKSPACE_CONFIG'] = ":4096:8"
 
-    import cuda_malloc
-    if "rocm" in cuda_malloc.get_torch_version_noimport():
-        os.environ['OCL_SET_SVM_SIZE'] = '262144'  # set at the request of AMD
+    # import cuda_malloc
+    # if "rocm" in cuda_malloc.get_torch_version_noimport():
+    #     os.environ['OCL_SET_SVM_SIZE'] = '262144'  # set at the request of AMD
 
 
 def handle_comfyui_manager_unavailable():
@@ -250,7 +250,7 @@ import hook_breaker_ac10a0
 import comfy.memory_management
 import comfy.model_patcher
 
-if args.enable_dynamic_vram or (enables_dynamic_vram() and comfy.model_management.is_nvidia() and not comfy.model_management.is_wsl()):
+if args.enable_dynamic_vram or (enables_dynamic_vram() and (comfy.model_management.is_nvidia() or comfy.model_management.is_musa()) and not comfy.model_management.is_wsl()):
     if (not args.enable_dynamic_vram) and (comfy.model_management.torch_version_numeric < (2, 8)):
         logging.warning("Unsupported Pytorch detected. DynamicVRAM support requires Pytorch version 2.8 or later. Falling back to legacy ModelPatcher. VRAM estimates may be unreliable especially on Windows")
     else:
@@ -531,7 +531,7 @@ def start_comfyui(asyncio_loop=None):
 
     hook_breaker_ac10a0.restore_functions()
 
-    cuda_malloc_warning()
+    # cuda_malloc_warning()
     setup_database()
 
     prompt_server.add_routes()

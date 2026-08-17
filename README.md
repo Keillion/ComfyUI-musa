@@ -2,6 +2,8 @@
 
 ComfyUI for MUSA, work with https://github.com/Keillion/torch_musa
 
+Learn from both https://github.com/yeahdongcn/ComfyUI and https://gitee.com/uniqq/ComfyUI-musa/
+
 
 
 --------

@@ -1687,7 +1687,8 @@ class SaveImage:
         full_output_folder, filename, counter, subfolder, filename_prefix = folder_paths.get_save_image_path(filename_prefix, self.output_dir, images[0].shape[1], images[0].shape[0])
         results = list()
         for (batch_number, image) in enumerate(images):
-            i = 255. * image.cpu().numpy()
+            # i = 255. * image.cpu().numpy()
+            i = np.nan_to_num(i, nan=0.0, posinf=1.0, neginf=0.0) # 处理无效值
             img = Image.fromarray(np.clip(i, 0, 255).astype(np.uint8))
             metadata = None
             if not args.disable_metadata:

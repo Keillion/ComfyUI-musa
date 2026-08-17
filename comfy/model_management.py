@@ -211,6 +211,8 @@ def get_torch_device():
             return torch.device("npu", torch.npu.current_device())
         elif is_mlu():
             return torch.device("mlu", torch.mlu.current_device())
+        elif is_musa():
+            return torch.device("musa", torch.cuda.current_device())
         else:
             return torch.device(torch.cuda.current_device())
 
@@ -221,7 +223,7 @@ def get_all_torch_devices(exclude_current=False):
         # NVIDIA + AMD/ROCm both expose their GPUs through torch.cuda.*;
         # without the AMD arm, single-GPU ROCm users get an empty list
         # which silently turns unload_all_models() into a no-op.
-        if is_nvidia() or is_amd():
+        if is_nvidia() or is_amd() or is_musa():
             for i in range(torch.cuda.device_count()):
                 devices.append(torch.device("cuda", i))
         elif is_intel_xpu():
@@ -345,6 +347,12 @@ def get_total_memory(dev=None, torch_total_too=False):
             _, mem_total_mlu = torch.mlu.mem_get_info(dev)
             mem_total_torch = mem_reserved
             mem_total = mem_total_mlu
+        elif is_musa():
+            stats = torch.cuda.memory_stats(dev)
+            mem_reserved = stats['reserved_bytes.all.current']
+            _, mem_total_musa = torch.cuda.mem_get_info(dev)
+            mem_total_torch = mem_reserved
+            mem_total = mem_total_musa
         else:
             stats = torch.cuda.memory_stats(dev)
             mem_reserved = stats['reserved_bytes.all.current']
@@ -464,11 +472,11 @@ if args.use_pytorch_cross_attention:
     XFORMERS_IS_AVAILABLE = False
 
 try:
-    if is_nvidia() or is_musa():
+    if is_nvidia():
         if torch_version_numeric[0] >= 2:
             if ENABLE_PYTORCH_ATTENTION == False and args.use_split_cross_attention == False and args.use_quad_cross_attention == False:
                 ENABLE_PYTORCH_ATTENTION = True
-    if is_intel_xpu() or is_ascend_npu() or is_mlu() or is_ixuca():
+    if is_intel_xpu() or is_ascend_npu() or is_mlu() or is_ixuca() or is_musa():
         if args.use_split_cross_attention == False and args.use_quad_cross_attention == False:
             ENABLE_PYTORCH_ATTENTION = True
 except:
@@ -590,6 +598,8 @@ def get_torch_device_name(device):
             return "{} {} : {}".format(device, torch.cuda.get_device_name(device), allocator_backend)
         elif device.type == "xpu":
             return "{} {}".format(device, torch.xpu.get_device_name(device))
+        elif device.type == "musa":
+            return "{} {}".format(device, torch.cuda.get_device_name(device))
         else:
             return "{}".format(device.type)
     elif is_intel_xpu():
@@ -598,6 +608,8 @@ def get_torch_device_name(device):
         return "{} {}".format(device, torch.npu.get_device_name(device))
     elif is_mlu():
         return "{} {}".format(device, torch.mlu.get_device_name(device))
+    elif is_musa():
+        return "{} {}".format(device, torch.cuda.get_device_name(device))
     else:
         return "CUDA {}: {}".format(device, torch.cuda.get_device_name(device))
 
@@ -1098,7 +1110,7 @@ def unet_inital_load_device(parameters, dtype):
 def maximum_vram_for_weights(device=None):
     return (get_total_memory(device) * 0.88 - minimum_inference_memory())
 
-def unet_dtype(device=None, model_params=0, supported_dtypes=[torch.float16, torch.bfloat16, torch.float32], weight_dtype=None):
+def unet_dtype(device=None, model_params=0, supported_dtypes=[torch.float16, torch.float32], weight_dtype=None):
     if model_params < 0:
         model_params = 1000000000000000000000
     if args.fp32_unet:
@@ -1138,7 +1150,8 @@ def unet_dtype(device=None, model_params=0, supported_dtypes=[torch.float16, tor
                 return torch.float16
         if dt == torch.bfloat16 and should_use_bf16(device, model_params=model_params):
             if torch.bfloat16 in supported_dtypes:
-                return torch.bfloat16
+                #return torch.bfloat16
+                return torch.float16
 
     for dt in supported_dtypes:
         if dt == torch.float16 and should_use_fp16(device=device, model_params=model_params, manual_cast=True):
@@ -1146,12 +1159,13 @@ def unet_dtype(device=None, model_params=0, supported_dtypes=[torch.float16, tor
                 return torch.float16
         if dt == torch.bfloat16 and should_use_bf16(device, model_params=model_params, manual_cast=True):
             if torch.bfloat16 in supported_dtypes:
-                return torch.bfloat16
+                #return torch.bfloat16
+                return torch.float16
 
     return torch.float32
 
 # None means no manual cast
-def unet_manual_cast(weight_dtype, inference_device, supported_dtypes=[torch.float16, torch.bfloat16, torch.float32]):
+def unet_manual_cast(weight_dtype, inference_device, supported_dtypes=[torch.float16, torch.float32]):
     if weight_dtype == torch.float32 or weight_dtype == torch.float64:
         return None
 
@@ -1161,7 +1175,7 @@ def unet_manual_cast(weight_dtype, inference_device, supported_dtypes=[torch.flo
 
     bf16_supported = should_use_bf16(inference_device)
     if bf16_supported and weight_dtype == torch.bfloat16:
-        return None
+        return torch.float16
 
     fp16_supported = should_use_fp16(inference_device, prioritize_performance=True)
     if PRIORITIZE_FP16 and fp16_supported and torch.float16 in supported_dtypes:
@@ -1250,11 +1264,12 @@ def vae_offload_device():
     else:
         return torch.device("cpu")
 
-def vae_dtype(device=None, allowed_dtypes=[]):
+def vae_dtype(device=None, allowed_dtypes=[torch.float32, torch.float16]):
     if args.fp16_vae:
         return torch.float16
     elif args.bf16_vae:
-        return torch.bfloat16
+        #return torch.bfloat16
+        return torch.float16
     elif args.fp32_vae:
         return torch.float32
 
@@ -1280,7 +1295,7 @@ def supports_dtype(device, dtype): #TODO
     if dtype == torch.float16:
         return True
     if dtype == torch.bfloat16:
-        return True
+        return False
     return False
 
 def supports_cast(device, dtype): #TODO
@@ -1291,7 +1306,7 @@ def supports_cast(device, dtype): #TODO
     if directml_enabled: #TODO: test this
         return False
     if dtype == torch.bfloat16:
-        return True
+        return False
     if is_device_mps(device):
         return False
     if dtype == torch.float8_e4m3fn:
@@ -1458,6 +1473,16 @@ def get_offload_stream(device):
         stream_counters[device] = stream_counter
         return ss[stream_counter]
     elif is_device_cuda(device):
+        ss = []
+        for k in range(NUM_STREAMS):
+            s1 = torch.cuda.Stream(device=device, priority=0)
+            s1.as_context = torch.cuda.stream
+            ss.append(s1)
+        STREAMS[device] = ss
+        s = ss[stream_counter]
+        stream_counters[device] = stream_counter
+        return s
+    elif is_device_musa(device):
         ss = []
         for k in range(NUM_STREAMS):
             s1 = torch.cuda.Stream(device=device, priority=0)
@@ -1675,6 +1700,8 @@ def xformers_enabled():
         return False
     if is_mlu():
         return False
+    if is_musa():
+        return False
     if is_ixuca():
         return False
     if directml_enabled:
@@ -1694,7 +1721,7 @@ def pytorch_attention_enabled():
     return ENABLE_PYTORCH_ATTENTION
 
 def pytorch_attention_enabled_vae():
-    if is_amd():
+    if is_amd() or is_musa():
         return False  # enabling pytorch attention on AMD currently causes crash when doing high res
     return pytorch_attention_enabled()
 
@@ -1710,11 +1737,11 @@ def pytorch_attention_flash_attention():
             return True
         if is_mlu():
             return True
+        if is_musa():
+            return False
         if is_amd():
             return True #if you have pytorch attention enabled on AMD it probably supports at least mem efficient attention
         if is_ixuca():
-            return True
-        if is_musa():
             return True
     return False
 
@@ -1763,6 +1790,13 @@ def get_free_memory(dev=None, torch_free_too=False):
             mem_free_mlu, _ = torch.mlu.mem_get_info(dev)
             mem_free_torch = mem_reserved - mem_active
             mem_free_total = mem_free_mlu + mem_free_torch
+        elif is_musa():
+            stats = torch.cuda.memory_stats(dev)
+            mem_active = stats['active_bytes.all.current']
+            mem_reserved = stats['reserved_bytes.all.current']
+            mem_free_musa, _ = torch.cuda.mem_get_info(dev)
+            mem_free_torch = mem_reserved - mem_active
+            mem_free_total = mem_free_musa + mem_free_torch
         else:
             stats = torch.cuda.memory_stats(dev)
             mem_active = stats['active_bytes.all.current']
@@ -1801,6 +1835,9 @@ def is_device_xpu(device):
 
 def is_device_cuda(device):
     return is_device_type(device, 'cuda')
+
+def is_device_musa(device):
+    return is_device_type(device, 'musa')
 
 def set_torch_device(device):
     """Set the current device for the given torch device. Supports CUDA and XPU."""
@@ -1911,6 +1948,9 @@ def should_use_bf16(device=None, model_params=0, prioritize_performance=True, ma
     if is_ascend_npu():
         return True
 
+    if is_musa():
+        return False
+
     if is_ixuca():
         return True
 
@@ -1920,9 +1960,6 @@ def should_use_bf16(device=None, model_params=0, prioritize_performance=True, ma
             if manual_cast:
                 return True
             return False
-
-    if is_musa():
-        return True
 
     props = torch.cuda.get_device_properties(device)
 
@@ -2004,6 +2041,9 @@ def supports_fp64(device=None):
     if is_ixuca():
         return False
 
+    if is_device_musa(device):
+        return False
+
     return True
 
 def extended_fp16_support():
@@ -2047,6 +2087,8 @@ def soft_empty_cache(force=False):
     elif is_ascend_npu():
         torch.npu.empty_cache()
     elif is_mlu():
+        torch.mlu.empty_cache()
+    elif is_musa():
         torch.mlu.empty_cache()
     elif torch.cuda.is_available():
         torch.cuda.synchronize()
