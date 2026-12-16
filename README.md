@@ -1,11 +1,18 @@
 ## Warning: This is not an official repository, for Personal Purpose Only
 
-ComfyUI for MUSA, work with https://github.com/Keillion/torch_musa
+ComfyUI v0.31 for MUSA
 
 Learn from both https://github.com/yeahdongcn/ComfyUI and https://gitee.com/uniqq/ComfyUI-musa/
 
+Target
+* MUSA_SDK_4.3.0.CC2.1
+* compatible with numpy both 1.x and 2.x
+* python 3.10
+* Z-Image-Turbo-Fun-Controlnet-Union-2.1-lite-2602-8steps.safetensors
+* z-Image-Turbo's inpaint workflow guide: https://www.patreon.com/NerdyRodent/posts/free-z-image-for-146298752
 
 
+The Following is Original README
 --------
 
 <div align="center">
